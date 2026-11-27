@@ -53,10 +53,89 @@ final class Request
         return is_string($value) ? trim($value) : $default;
     }
 
+    public function inputRaw(string $key, string $default = ''): string
+    {
+        $value = $this->post[$key] ?? null;
+        return is_string($value) ? $value : $default;
+    }
+
+    public function inputInt(string $key, int $default = 0): int
+    {
+        $value = $this->post[$key] ?? null;
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && trim($value) !== '' && is_numeric(trim($value))) {
+            return (int) trim($value);
+        }
+        return $default;
+    }
+
+    public function inputFloat(string $key, float $default = 0.0): float
+    {
+        $raw = $this->inputString($key, '');
+        if ($raw === '') {
+            return $default;
+        }
+        $normalized = str_replace([' ', ','], ['', '.'], $raw);
+        return is_numeric($normalized) ? (float) $normalized : $default;
+    }
+
+    public function inputBool(string $key): bool
+    {
+        $value = $this->post[$key] ?? null;
+        if (is_bool($value)) {
+            return $value;
+        }
+        if (is_string($value)) {
+            return in_array(strtolower(trim($value)), ['1', 'true', 'yes', 'on'], true);
+        }
+        return false;
+    }
+
     public function queryString(string $key, string $default = ''): string
     {
         $value = $this->query[$key] ?? null;
         return is_string($value) ? trim($value) : $default;
+    }
+
+    public function queryInt(string $key, int $default = 0): int
+    {
+        $value = $this->query[$key] ?? null;
+        if (is_int($value)) {
+            return $value;
+        }
+        if (is_string($value) && trim($value) !== '' && is_numeric(trim($value))) {
+            return (int) trim($value);
+        }
+        return $default;
+    }
+
+    /**
+     * @return array{name: string, type: string, tmp_name: string, error: int, size: int}|null
+     */
+    public function file(string $key): ?array
+    {
+        $file = $this->files[$key] ?? null;
+        if (!is_array($file)) {
+            return null;
+        }
+        if (
+            !is_string($file['name'] ?? null)
+            || !is_string($file['tmp_name'] ?? null)
+            || !is_int($file['error'] ?? null)
+            || !is_int($file['size'] ?? null)
+        ) {
+            return null;
+        }
+
+        return [
+            'name' => $file['name'],
+            'type' => is_string($file['type'] ?? null) ? $file['type'] : '',
+            'tmp_name' => $file['tmp_name'],
+            'error' => $file['error'],
+            'size' => $file['size'],
+        ];
     }
 
     public function isHtmx(): bool

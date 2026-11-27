@@ -118,10 +118,13 @@ final class AuthService
         return true;
     }
 
-    public function createPasswordResetToken(string $email): ?string
+    /**
+     * @return array{user_id: int, name: string, email: string, token: string}|null
+     */
+    public function createPasswordResetToken(string $email): ?array
     {
         $normalizedEmail = mb_strtolower(trim($email));
-        $stmt = $this->db->pdo()->prepare('SELECT id FROM users WHERE email = :email AND is_active = 1 LIMIT 1');
+        $stmt = $this->db->pdo()->prepare('SELECT id, name, email FROM users WHERE email = :email AND is_active = 1 LIMIT 1');
         $stmt->execute(['email' => $normalizedEmail]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -142,7 +145,122 @@ final class AuthService
             'expires_at' => $expiresAt,
         ]);
 
-        return $rawToken;
+        return [
+            'user_id' => (int) $row['id'],
+            'name' => (string) $row['name'],
+            'email' => (string) $row['email'],
+            'token' => $rawToken,
+        ];
+    }
+
+    /**
+     * @return array{id: int, user_id: int, email: string}|null
+     */
+    public function findValidResetToken(string $rawToken): ?array
+    {
+        if (trim($rawToken) === '') {
+            return null;
+        }
+
+        $tokenHash = hash('sha256', trim($rawToken));
+        $stmt = $this->db->pdo()->prepare(
+            'SELECT prt.id, prt.user_id, u.email
+             FROM password_reset_tokens prt
+             INNER JOIN users u ON u.id = prt.user_id
+             WHERE prt.token_hash = :hash
+               AND prt.used_at IS NULL
+               AND prt.expires_at > NOW()
+               AND u.is_active = 1
+             LIMIT 1'
+        );
+        $stmt->execute(['hash' => $tokenHash]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if (!is_array($row)) {
+            return null;
+        }
+
+        return [
+            'id' => (int) $row['id'],
+            'user_id' => (int) $row['user_id'],
+            'email' => (string) $row['email'],
+        ];
+    }
+
+    public function resetPasswordWithToken(string $rawToken, string $newPassword): bool
+    {
+        if (mb_strlen($newPassword) < 8) {
+            return false;
+        }
+
+        $tokenRow = $this->findValidResetToken($rawToken);
+        if ($tokenRow === null) {
+            return false;
+        }
+
+        $pdo = $this->db->pdo();
+        $pdo->beginTransaction();
+        try {
+            $updatePass = $pdo->prepare('UPDATE users SET password_hash = :hash WHERE id = :id');
+            $updatePass->execute([
+                'hash' => password_hash($newPassword, PASSWORD_DEFAULT),
+                'id' => $tokenRow['user_id'],
+            ]);
+
+            $markUsed = $pdo->prepare('UPDATE password_reset_tokens SET used_at = NOW() WHERE id = :id');
+            $markUsed->execute(['id' => $tokenRow['id']]);
+
+            $revokeTokens = $pdo->prepare('DELETE FROM user_remember_tokens WHERE user_id = :user_id');
+            $revokeTokens->execute(['user_id' => $tokenRow['user_id']]);
+
+            $pdo->commit();
+            return true;
+        } catch (\Throwable $e) {
+            $pdo->rollBack();
+            throw $e;
+        }
+    }
+
+    public function updateProfileAndNotifications(
+        int $userId,
+        string $name,
+        string $email,
+        bool $notifyEmailEnabled,
+        bool $notifyInappEnabled,
+        int $notifyHour,
+        int $notifyDaysBefore,
+        bool $notifyOverdueEnabled,
+    ): bool {
+        $normalizedEmail = mb_strtolower(trim($email));
+        if (trim($name) === '' || filter_var($normalizedEmail, FILTER_VALIDATE_EMAIL) === false) {
+            return false;
+        }
+
+        $hour = max(0, min(23, $notifyHour));
+        $daysBefore = max(0, min(60, $notifyDaysBefore));
+
+        $stmt = $this->db->pdo()->prepare(
+            'UPDATE users
+             SET name = :name,
+                 email = :email,
+                 notify_email_enabled = :email_en,
+                 notify_inapp_enabled = :inapp_en,
+                 notify_hour = :hour,
+                 notify_days_before = :days_before,
+                 notify_overdue_enabled = :overdue_en
+             WHERE id = :id'
+        );
+
+        return $stmt->execute([
+            'name' => trim($name),
+            'email' => $normalizedEmail,
+            'email_en' => $notifyEmailEnabled ? 1 : 0,
+            'inapp_en' => $notifyInappEnabled ? 1 : 0,
+            'hour' => $hour,
+            'days_before' => $daysBefore,
+            'overdue_en' => $notifyOverdueEnabled ? 1 : 0,
+            'id' => $userId,
+        ]);
     }
 
     /**
