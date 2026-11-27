@@ -1,0 +1,21 @@
+# Środowisko i pliki lokalne
+.env
+.env.local
+
+# Zależności
+/vendor/
+/node_modules/
+
+# Dane runtime i logi
+/storage/invoices/*
+!/storage/invoices/.gitkeep
+/storage/logs/*
+!/storage/logs/.gitkeep
+
+# Cache narzędzi i IDE
+/.phpunit.cache
+/.phpstan.cache
+/.idea/
+/.vscode/
+.DS_Store
+Thumbs.db

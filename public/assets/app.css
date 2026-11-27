@@ -1,0 +1,13 @@
+.tabular-nums {
+    font-variant-numeric: tabular-nums;
+}
+
+.htmx-indicator {
+    opacity: 0;
+    transition: opacity 150ms ease-in;
+}
+
+.htmx-request .htmx-indicator,
+.htmx-request.htmx-indicator {
+    opacity: 1;
+}
